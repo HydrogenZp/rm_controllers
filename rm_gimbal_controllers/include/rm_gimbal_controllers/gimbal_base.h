@@ -50,6 +50,7 @@
 #include <rm_msgs/GimbalPosState.h>
 #include <rm_gimbal_controllers/GimbalBaseConfig.h>
 #include <rm_gimbal_controllers/bullet_solver.h>
+#include <rm_gimbal_controllers/ballistic_solver.h>
 #include <tf2_eigen/tf2_eigen.h>
 #include <Eigen/Eigen>
 #include <control_toolbox/pid.h>
@@ -57,15 +58,21 @@
 #include <dynamic_reconfigure/server.h>
 #include <realtime_tools/realtime_publisher.h>
 #include <unordered_map>
+#include <rm_msgs/StatusChange.h>
+#include <std_msgs/Bool.h>
+#include <std_msgs/Float64.h>
+#include <nav_msgs/Odometry.h>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.h>
+#include <std_msgs/Float32MultiArray.h>
 
 namespace rm_gimbal_controllers
 {
 struct GimbalConfig
 {
-  double yaw_k_v_, pitch_k_v_;
-  double chassis_comp_a_, chassis_comp_b_, chassis_comp_c_,
-      chassis_comp_d_;  // sine wave compensation, a * sin(b * chassis_angular_z + c) + d
-  double accel_pitch_{}, accel_yaw_{};
+  double yaw_k_v_{}, pitch_k_v_{}, accel_pitch_{}, accel_yaw_{};
+  double chassis_comp_a_{}, chassis_comp_b_{}, chassis_comp_c_{},
+      chassis_comp_d_{};  // sine wave compensation, a * sin(b * chassis_angular_z + c) + d
+  double moment_of_inertia_{};
 };
 
 class ChassisVel
@@ -126,8 +133,8 @@ public:
   }
 
 private:
-  bool is_debug_;
-  int loop_count_;
+  bool is_debug_{};
+  int loop_count_{};
   std::shared_ptr<realtime_tools::RealtimePublisher<geometry_msgs::Twist>> real_pub_{}, filtered_pub_{};
 };
 
@@ -143,35 +150,58 @@ public:
   void setDes(const ros::Time& time, double yaw_des, double pitch_des, double traject_yaw_des = 0.,
               bool update_yaw = true, bool update_pitch = true);
 
-private:
+protected:
+  virtual bool shouldInitializeController(const std::string& name, const urdf::JointConstSharedPtr& joint_urdf,
+                                          int axis) const;
+  virtual bool shouldApplyJointLimit(int axis) const;
+  virtual std::string getGimbalFrameID(const std::unordered_map<int, urdf::JointConstSharedPtr>& joint_urdfs);
+  virtual std::string getBaseFrameID(const std::unordered_map<int, urdf::JointConstSharedPtr>& joint_urdfs);
+  virtual void updatePitchJoint(const ros::Time& time, const ros::Duration& period,
+                                const geometry_msgs::Vector3& angular_vel, const double vel_des[3],
+                                const double angle_error[3]);
+  virtual void updateYawJoint(const ros::Time& time, const ros::Duration& period,
+                              const geometry_msgs::Vector3& angular_vel, const double pos_real[3],
+                              const double pos_des[3], const double pos_des_temp[3], const double vel_des[3],
+                              const double angle_error[3], const double traject_pos_des[3],
+                              const double traject_angle_error[3]);
+  void updateGimbalYawController(const ros::Time& time, const ros::Duration& period,
+                                 const geometry_msgs::Vector3& angular_vel,
+                                 effort_controllers::JointVelocityController& ctrl, control_toolbox::Pid& pid_pos,
+                                 double k_v, const double vel_des[3], const double angle_error[3],
+                                 const double traject_angle_error[3]);
   void rate(const ros::Time& time, const ros::Duration& period);
-  void track(const ros::Time& time);
+  void track(const ros::Time& time, const ros::Duration& period);
   void externalAimTrack(const ros::Time& time);
   void direct(const ros::Time& time);
   void traj(const ros::Time& time);
+  virtual void pose(const ros::Time& time, const ros::Duration& period);
   bool externalAimIsFresh(const ros::Time& time) const;
   bool setDesIntoLimit(double& angle, const urdf::JointConstSharedPtr& joint_urdf, bool update, double current_angle);
   void moveJoint(const ros::Time& time, const ros::Duration& period);
-  double feedForward(const ros::Time& time);
+  double gravityFeedForward(const ros::Time& time);
   void updateChassisVel();
+  void updateBallisticSolution(const ros::Time& time);
   double updateCompensation(double chassis_vel_angular_z);
   void publishShootBeforehand(const ros::Time& time, uint8_t cmd);
   void commandCB(const rm_msgs::GimbalCmdConstPtr& msg);
   void trackCB(const rm_msgs::TrackDataConstPtr& msg);
+  void ballisticSolverRequestCB(const std_msgs::BoolConstPtr& msg);
   void mpcGimbalAimCB(const rm_msgs::MPCGimbalAimCmdConstPtr& msg);
   void reconfigCB(rm_gimbal_controllers::GimbalBaseConfig& config, uint32_t);
-  std::string getGimbalFrameID(std::unordered_map<int, urdf::JointConstSharedPtr> joint_urdfs);
-  std::string getBaseFrameID(std::unordered_map<int, urdf::JointConstSharedPtr> joint_urdfs);
+  bool TrackSolver_typeCB(rm_msgs::StatusChangeRequest& req, rm_msgs::StatusChangeResponse& res);
+  void publishTargetIsArmor();
 
   rm_control::RobotStateHandle robot_state_handle_;
   hardware_interface::ImuSensorHandle imu_sensor_handle_;
-  bool has_imu_ = true;
   std::unordered_map<int, std::unique_ptr<effort_controllers::JointVelocityController>> ctrls_;
   std::unordered_map<int, std::unique_ptr<control_toolbox::Pid>> pid_pos_;
   std::unordered_map<int, urdf::JointConstSharedPtr> joint_urdfs_;
   std::unordered_map<int, bool> pos_des_in_limit_;
+  bool has_imu_ = true;
+  double ballistic_yaw_{}, ballistic_pitch_{};
 
   std::shared_ptr<BulletSolver> bullet_solver_;
+  std::shared_ptr<BallisticSolver> ballistic_solver_;
   double gimbal_real_z_vel_{};
   enum class TrackSolverType
   {
@@ -184,15 +214,21 @@ private:
 
   // ROS Interface
   ros::Time last_publish_time_{};
+  ros::Time last_ballistic_publish_time_{};
   ros::Time last_track_time_{};
   std::unordered_map<int, std::unique_ptr<realtime_tools::RealtimePublisher<rm_msgs::GimbalPosState>>> pos_state_pub_;
   std::shared_ptr<realtime_tools::RealtimePublisher<rm_msgs::GimbalDesError>> error_pub_;
+  std::shared_ptr<realtime_tools::RealtimePublisher<std_msgs::Float32MultiArray>> ballistic_solution_pub_;
   std::shared_ptr<realtime_tools::RealtimePublisher<rm_msgs::ShootBeforehandCmd>> shoot_beforehand_cmd_pub_;
   ros::Subscriber cmd_gimbal_sub_;
   ros::Subscriber data_track_sub_;
+  ros::Subscriber ballistic_solver_request_sub_;
   ros::Subscriber mpc_gimbal_aim_sub_;
+  ros::ServiceServer TrackSolver_type_srv_;
+  ros::Publisher target_is_armor_pub_;
   realtime_tools::RealtimeBuffer<rm_msgs::GimbalCmd> cmd_rt_buffer_;
   realtime_tools::RealtimeBuffer<rm_msgs::TrackData> track_rt_buffer_;
+  realtime_tools::RealtimeBuffer<std_msgs::Bool> ballistic_track_rt_buffer_;
   realtime_tools::RealtimeBuffer<rm_msgs::MPCGimbalAimCmd> gimbal_aim_rt_buffer_;
 
   rm_msgs::GimbalCmd cmd_gimbal_;
@@ -204,16 +240,17 @@ private:
   int loop_count_{};
 
   // Transform
-  geometry_msgs::TransformStamped odom2gimbal_des_, odom2gimbal_, odom2base_, last_odom2base_, odom2gimbal_traject_des_;
+  geometry_msgs::TransformStamped odom2gimbal_des_, odom2gimbal_, odom2base_, last_odom2base_, base2gimbal_,
+      odom2gimbal_traject_des_;
 
   // Gravity Compensation
   geometry_msgs::Vector3 mass_origin_;
-  double gravity_;
-  bool enable_gravity_compensation_;
+  double gravity_{};
+  bool enable_gravity_compensation_{};
 
   // Chassis
   std::shared_ptr<ChassisVel> chassis_vel_;
-  double chassis_compensation_;
+  double chassis_compensation_{};
 
   bool dynamic_reconfig_initialized_{};
   GimbalConfig config_{};
@@ -225,17 +262,17 @@ private:
     RATE,
     TRACK,
     DIRECT,
-    TRAJ
+    TRAJ,
+    POSE
   };
   int state_ = RATE;
   bool start_ = false;
 
-  ros::Duration period_;
-  ros::Time time_;
   double pos_real[3]{ 0. };
   double pos_des[3]{ 0. }, vel_des[3]{ 0. }, angle_error[3]{ 0. }, traject_pos_des[3]{ 0. },
       traject_angle_error[3]{ 0. }, pos_des_temp[3]{ 0. };
   double last_acc_yaw = 0;
+  bool target_is_armor_{ true };
 };
 
 }  // namespace rm_gimbal_controllers

@@ -121,10 +121,10 @@ bool BulletSolver::solve(geometry_msgs::Point pos, geometry_msgs::Vector3 vel, d
                          double v_yaw, double r1, double r2, double dz, double armors_num, double start_vel,
                          double track_id)
 {
-  while (yaw > M_PI/2)
-    yaw -=  M_PI;
-  while (yaw < -M_PI/2)
-    yaw +=  M_PI;
+  while (yaw > M_PI / 2)
+    yaw -= M_PI;
+  while (yaw < -M_PI / 2)
+    yaw += M_PI;
   if (armors_num == 3)
   {
     armors_num = 3.6;
@@ -148,6 +148,8 @@ bool BulletSolver::solve(geometry_msgs::Point pos, geometry_msgs::Vector3 vel, d
       track_target_ = false;
     else if (std::abs(filtered_v_yaw_) <= max_track_target_vel_ - switch_hysteresis_)
       track_target_ = true;
+    if (sqrt(pow(pos.x, 2) + pow(pos.y, 2)) < 1.2)
+      track_target_ = false;
   }
 
   if (identified_target_change_)
@@ -198,10 +200,10 @@ bool BulletSolver::solve(geometry_msgs::Point pos, geometry_msgs::Vector3 vel, d
       switch_armor_angle = acos(r1 / target_rho) - config_.outpost_switch_angle_offset;
     }
     yaw_subtract_ = yaw_[i] - output_yaw_central;
-    while (yaw_subtract_ > M_PI)
-      yaw_subtract_ -= 2 * M_PI;
-    while (yaw_subtract_ < -M_PI)
-      yaw_subtract_ += 2 * M_PI;
+    // while (yaw_subtract_ > M_PI)
+    //   yaw_subtract_ -= 2 * M_PI;
+    // while (yaw_subtract_ < -M_PI)
+    //   yaw_subtract_ += 2 * M_PI;
     double after_fly_yaw_subtract_ = yaw_subtract_ + v_yaw * rough_fly_time;
     if (abs(v_yaw) < 2.)
       selected_armor_[i] = 0;
@@ -365,7 +367,7 @@ bool BulletSolver::solve(geometry_msgs::Point pos, geometry_msgs::Vector3 vel, d
 
   if (start_traject_ && using_traject_)
   {
-    traject_max_acc_ = 200.;
+    traject_max_acc_ = 400.;
     switchtime = 0.05;
     while (abs(traject_max_acc_) > config_.yaw_max_acc)
     {
@@ -440,17 +442,7 @@ bool BulletSolver::solve(geometry_msgs::Point pos, geometry_msgs::Vector3 vel, d
   last_output_yaw_ = traject_output_yaw_;
   if (bullet_solver_pub->trylock())
   {
-    for (int i = 0; i < 150; ++i)
-    {
-      bullet_solver_pub->msg_.selected_armor_[i] = static_cast<int16_t>(selected_armor_[i]);
-      bullet_solver_pub->msg_.count_number_[i] = static_cast<int16_t>(count_[i]);
-    }
-    bullet_solver_pub->msg_.start_vel = stauts_limit_.start_vel;
-    bullet_solver_pub->msg_.switchtime = switchtime;
-    bullet_solver_pub->msg_.traject_output_yaw_ = traject_output_yaw_;
     bullet_solver_pub->msg_.traject_acc_ = traject_effort_ff_;
-    bullet_solver_pub->msg_.traject_vel_ = filtered_vel_des;
-    bullet_solver_pub->msg_.using_traject_ = using_traject_;
     bullet_solver_pub->unlockAndPublish();
   }
   return true;

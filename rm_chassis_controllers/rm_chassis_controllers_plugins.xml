@@ -1,3 +1,4 @@
+<class_libraries>
 <library path="lib/librm_chassis_controllers">
 
     <class name="rm_chassis_controllers/OmniController"
@@ -6,6 +7,13 @@
         <description>
             The OmniController is Robomaster Omnidirectional wheel Chassis controller. It expects a EffortJointInterface
             type of hardware interface.
+        </description>
+    </class>
+    <class name="rm_chassis_controllers/ActiveSuspensionController"
+           type="rm_chassis_controllers::ActiveSuspensionController"
+           base_class_type="controller_interface::ControllerBase">
+        <description>
+            The ActiveSuspensionController .
         </description>
     </class>
     <class name="rm_chassis_controllers/SentryController"
@@ -47,4 +55,11 @@
             The two link vmc controller.
         </description>
     </class>
+
 </library>
+  <library path="lib/librm_serial_leg_rl">
+    <class name="rm_chassis_controllers/SerialLegRlController"
+           type="rm_chassis_controllers::SerialLegRlController"
+           base_class_type="controller_interface::ControllerBase"/>
+  </library>
+</class_libraries>

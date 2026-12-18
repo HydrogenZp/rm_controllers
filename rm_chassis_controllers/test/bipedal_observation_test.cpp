@@ -133,7 +133,6 @@ protected:
   control_toolbox::Pid leg_l_{1000., 100., 60., 10., -10.}, leg_r_{1000., 100., 60., 10., -10.};
   control_toolbox::Pid theta_l_, theta_r_;
   std::unique_ptr<Normal> normal_;
-  std::unique_ptr<RampFilter<double>> ramp_x_, ramp_y_, ramp_w_;
 
   void SetUp() override
   {
@@ -321,12 +320,9 @@ protected:
   {
     ros::NodeHandle nh("~cycle");
     controller_.mode_manager_ = std::make_shared<ModeManager>(&controller_, nh);
-    ramp_x_.reset(new RampFilter<double>(1., .001));
-    ramp_y_.reset(new RampFilter<double>(1., .001));
-    ramp_w_.reset(new RampFilter<double>(1., .001));
-    controller_.ramp_x_ = ramp_x_.get();
-    controller_.ramp_y_ = ramp_y_.get();
-    controller_.ramp_w_ = ramp_w_.get();
+    controller_.ramp_x_ = std::make_unique<RampFilter<double>>(1., .001);
+    controller_.ramp_y_ = std::make_unique<RampFilter<double>>(1., .001);
+    controller_.ramp_w_ = std::make_unique<RampFilter<double>>(1., .001);
     controller_.legged_chassis_mode_pub_.reset(
         new realtime_tools::RealtimePublisher<rm_msgs::LeggedChassisMode>(nh, "mode", 1));
     controller_.unstick_pub_ = nh.advertise<std_msgs::Bool>("unstick", 1);

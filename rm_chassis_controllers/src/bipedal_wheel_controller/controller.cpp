@@ -20,7 +20,8 @@ bool BipedalController::init(hardware_interface::RobotHW *robot_hw, ros::NodeHan
   // Stay seated until manual supplies an explicit chassis mode.
   cmd_struct_.cmd_chassis_.mode = rm_msgs::ChassisCmd::FALLEN;
   cmd_rt_buffer_.initRT(cmd_struct_);
-  ChassisBase::init(robot_hw, root_nh, controller_nh);
+  if (!ChassisBase::init(robot_hw, root_nh, controller_nh))
+    return false;
 
   imu_handle_ = robot_hw->get<hardware_interface::ImuSensorInterface>()->getHandle("base_imu");
   const std::pair<const char *, hardware_interface::JointHandle *> table[] = {

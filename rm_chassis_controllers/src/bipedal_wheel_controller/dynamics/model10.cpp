@@ -35,7 +35,7 @@ std::array<Leg, 2> physicalLegs(const PhysicalModel& p, const Eigen::Vector2d& l
     const double t = 2. * (length - p.geometry_domain[0]) / (p.geometry_domain[1] - p.geometry_domain[0]) - 1.;
     const auto& a = p.legs[i];
     auto& z = legs[i];
-    z.l = length; 
+    z.l = length;
     z.offset = chebyshev(a.offset, t);
     z.lb = chebyshev(a.lb, t);
     z.lw = chebyshev(a.lw, t);
