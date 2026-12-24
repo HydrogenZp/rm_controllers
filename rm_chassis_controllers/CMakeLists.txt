@@ -105,7 +105,10 @@ if(RM_BUILD_SERIAL_LEG_RL)
     message(FATAL_ERROR "Set ONNXRUNTIME_ROOT to the ONNX Runtime SDK directory")
   endif()
   find_package(Threads REQUIRED)
-  add_library(rm_serial_leg_rl SHARED src/serial_leg_rl/controller.cpp)
+  add_library(rm_serial_leg_rl SHARED
+    src/serial_leg_rl/controller.cpp
+    src/serial_leg_rl/policy.cpp
+  )
   target_link_libraries(rm_serial_leg_rl PRIVATE ${PROJECT_NAME} ${catkin_LIBRARIES}
     "${ONNXRUNTIME_LIBRARY}" Threads::Threads)
   target_include_directories(rm_serial_leg_rl SYSTEM PRIVATE "${ONNXRUNTIME_INCLUDE_DIR}")
@@ -134,7 +137,7 @@ install(
 
 # Mark other files for installation
 install(
-        DIRECTORY test
+        DIRECTORY test policy
         DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )
 install(

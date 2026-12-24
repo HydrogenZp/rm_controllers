@@ -68,6 +68,13 @@ public:
   void setRecoveryLegSpdTurnback(bool recovery_leg_spd_turnback) { recovery_leg_spd_turnback_ = recovery_leg_spd_turnback; }
   bool getRecoveryLegSpdTurnback() const { return recovery_leg_spd_turnback_.load(std::memory_order_acquire); }
 protected:
+  void refreshContactState(const ros::Time& time, const ros::Duration& period)
+  {
+    updateEstimation();
+    chassis_state_.dt = period.toSec();
+    updateChassisState();
+    updateContactEstimation(time);
+  }
   void readVirtualLeg(int side, double pitch_rate, double &carrier_rate);
   void observe(double pitch_rate, const Eigen::Vector2d &carrier_rates);
   Config lqr_config_;
@@ -116,6 +123,7 @@ private:
   geometry_msgs::Twist odometry() override;
 
   std::shared_ptr<ModelParams> model_params_;
+  std::array<double, 4> spring_force_coefficients_{{2094.45, -3091.28, 1408.375, -80.91}};
   std::shared_ptr<ChassisGeometryParams> chassis_geometry_params_;
   std::shared_ptr<LegStateThresholdParams> leg_threshold_params_;
 

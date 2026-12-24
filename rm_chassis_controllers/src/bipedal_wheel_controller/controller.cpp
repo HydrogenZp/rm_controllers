@@ -119,10 +119,7 @@ void BipedalController::moveJoint(const ros::Time &time, const ros::Duration &pe
     jumpCmd_ = leg_setpoint.jump;
     last_leg_setpoint_ = leg_setpoint.received;
   }
-  updateEstimation();
-  chassis_state_.dt = period.toSec();
-  updateChassisState();
-  updateContactEstimation(time);
+  refreshContactState(time, period);
   mode_manager_->route();
   publishMode(); // Report the mode selected for this cycle, before execute() can request the next one.
   if (balance_mode_ != NORMAL)
@@ -341,7 +338,7 @@ bool BipedalController::setupParams(ros::NodeHandle &controller_nh)
 
   if (!setupModelParams(controller_nh) || !setupThresholdParams(controller_nh) ||
       !setupChassisGeometryParams(controller_nh) || !setupVelocityEstimator(controller_nh) ||
-      !setupContactEstimator(controller_nh) || !setupJumpParams(controller_nh))
+      !setupContactEstimator(controller_nh) || (controller_nh.param("jump_enabled", true) && !setupJumpParams(controller_nh)))
     return false;
   return setupLQR(controller_nh);
 }
@@ -398,6 +395,18 @@ bool BipedalController::setupModelParams(ros::NodeHandle &controller_nh)
       ROS_ERROR("Param %s not given (namespace: %s)", e.first, controller_nh.getNamespace().c_str());
       return false;
     }
+
+  if (controller_nh.hasParam("spring_force_coefficients"))
+  {
+    std::vector<double> coefficients;
+    if (!controller_nh.getParam("spring_force_coefficients", coefficients) ||
+        coefficients.size() != spring_force_coefficients_.size())
+    {
+      ROS_ERROR("Expected four spring_force_coefficients in descending order");
+      return false;
+    }
+    std::copy(coefficients.begin(), coefficients.end(), spring_force_coefficients_.begin());
+  }
 
   double l1, l2;
   if (!controller_nh.getParam("l1", l1) || !controller_nh.getParam("l2", l2))
@@ -477,8 +486,8 @@ void BipedalController::pubLegLenStatus(const bool &upstair_flag)
 
 double BipedalController::f_spring_force(double L0)
 {
-  // return 0.;
-  return ((2094.45f * L0 - 3091.28f) * L0 + 1408.375f) * L0 - 80.91f;
+  const auto &c = spring_force_coefficients_;
+  return ((c[0] * L0 + c[1]) * L0 + c[2]) * L0 + c[3];
 }
 
 void BipedalController::readVirtualLeg(int side, double pitch_rate, double &carrier_rate)
